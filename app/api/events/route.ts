@@ -84,11 +84,9 @@ export async function GET(request: Request) {
   try {
     let supabaseEvents: any[] = [];
 
-    // 1. Query Supabase events table with high-speed in-memory caching
-    const cached = getCachedEvents();
-    if (cached && Date.now() > 0 && cached.length > 0) {
-      supabaseEvents = cached;
-    } else if (isSupabaseServerConfigured()) {
+    // 1. Query Supabase events table directly so updates in Supabase reflect immediately.
+    // Bypassing process-local memory cache prevents stale reads across serverless instances.
+    if (isSupabaseServerConfigured()) {
       const adminClient = getSupabaseAdmin();
       const clientsToTry = [adminClient, clientSupabase].filter(Boolean);
       let loaded = false;
@@ -102,7 +100,6 @@ export async function GET(request: Request) {
 
         if (!error && data) {
           supabaseEvents = data;
-          setCachedEvents(data);
           loaded = true;
         } else {
           const { data: fallbackData, error: fallbackError } = await dbClient
@@ -111,7 +108,6 @@ export async function GET(request: Request) {
             .order("created_at", { ascending: false });
           if (!fallbackError && fallbackData) {
             supabaseEvents = fallbackData;
-            setCachedEvents(fallbackData);
             loaded = true;
           }
         }
@@ -152,7 +148,7 @@ export async function GET(request: Request) {
           {
             status: 200,
             headers: {
-              "Cache-Control": "public, s-maxage=30, stale-while-revalidate=120",
+              "Cache-Control": "no-store",
             },
           }
         );
@@ -189,7 +185,7 @@ export async function GET(request: Request) {
             {
               status: 200,
               headers: {
-                "Cache-Control": "public, s-maxage=30, stale-while-revalidate=120",
+                "Cache-Control": "no-store",
               },
             }
           );
@@ -243,7 +239,7 @@ export async function GET(request: Request) {
       {
         status: 200,
         headers: {
-          "Cache-Control": "public, s-maxage=30, stale-while-revalidate=120",
+          "Cache-Control": "no-store",
         },
       }
     );

@@ -19,6 +19,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { getEventLifecycleStatus, LifecycleInfo, isUpcomingEvent, isPublishedEvent, isCompletedEvent, isDraftEvent } from "@/lib/event-lifecycle";
+import { invalidateJsonCache } from "@/lib/fetch-json-cached";
 
 interface EventItem {
   id: string;
@@ -119,6 +120,7 @@ export default function AdminEventsPage() {
       const res = await fetch(`/api/events?id=${encodeURIComponent(id)}`, { method: "DELETE" });
       const data = await res.json();
       if (res.ok && data.success) {
+        invalidateJsonCache("/api/events");
         fetchAdminEvents();
       } else {
         alert(data.error || "Unable to delete event.");
@@ -144,6 +146,7 @@ export default function AdminEventsPage() {
       });
       const data = await res.json();
       if (res.ok && data.success) {
+        invalidateJsonCache("/api/events");
         fetchAdminEvents();
       } else {
         alert(data.error || "Unable to update completion status.");

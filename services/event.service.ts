@@ -1,6 +1,7 @@
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
 import { EventFormConfig, getDefaultFormConfig } from "@/types/event-config";
 import { getEventLifecycleStatus, LifecycleInfo, isUpcomingEvent, isPublishedEvent, isDraftEvent } from "@/lib/event-lifecycle";
+import { invalidateJsonCache } from "@/lib/fetch-json-cached";
 
 export interface EventItem {
   id: string;
@@ -341,6 +342,7 @@ export async function createEvent(eventData: any): Promise<{ success: boolean; e
     });
     const data = await res.json();
     if (res.ok && data.success) {
+      invalidateJsonCache("/api/events");
       return { success: true, event: transformDbEvent(data.event) };
     }
     return { success: false, error: data.error || "Failed to create event" };
@@ -358,6 +360,7 @@ export async function updateEvent(id: string, eventData: any): Promise<{ success
     });
     const data = await res.json();
     if (res.ok && data.success) {
+      invalidateJsonCache("/api/events");
       return { success: true, updated: data.updated };
     }
     return { success: false, error: data.error || "Failed to update event" };
@@ -373,6 +376,7 @@ export async function deleteEvent(id: string): Promise<{ success: boolean; error
     });
     const data = await res.json();
     if (res.ok && data.success) {
+      invalidateJsonCache("/api/events");
       return { success: true };
     }
     return { success: false, error: data.error || "Failed to delete event" };
