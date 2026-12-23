@@ -1,0 +1,23 @@
+   ▲ Next.js 15.5.29
+   - Local:        http://localhost:3099
+   - Network:      http://10.252.88.227:3099
+
+ ✓ Starting...
+ ✓ Compiled /instrumentation in 564ms (20 modules)
+ ✓ Ready in 3.8s
+ ✓ Compiled /middleware in 237ms (172 modules)
+ ○ Compiling / ...
+ ✓ Compiled / in 1942ms (922 modules)
+ GET / 200 in 3192ms
+ GET / 200 in 141ms
+ GET / 200 in 94ms
+ GET / 200 in 72ms
+ GET / 200 in 100ms
+ GET / 200 in 87ms
+ ○ Compiling /api/banners ...
+ ✓ Compiled /api/banners in 1208ms (1005 modules)
+ GET /api/banners 401 in 8511ms
+ ✓ Compiled /api/categories in 357ms (1015 modules)
+ GET /api/categories 200 in 9994ms
+ ✓ Compiled /api/events in 226ms (1021 modules)
+ GET /api/events?type=published 200 in 9992ms
