@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { verifyAdminApi } from "@/lib/supabase/server";
+import { isUpcomingEvent, isPublishedEvent, isCompletedEvent, isDraftEvent } from "@/lib/event-lifecycle";
 
 export const dynamic = "force-dynamic";
 
@@ -26,14 +27,49 @@ export async function GET(request: Request) {
       );
     }
 
-    // 1. Fetch Events
-    const { data: eventsData, error: eventsErr } = await supabase
-      .from("events")
-      .select("id, title, slug, event_date, status, is_published, banner_image, thumbnail_image, venue, city, current_participants, created_at, updated_at")
-      .order("created_at", { ascending: false });
+    // Run all independent dashboard queries in parallel
+    const [
+      { data: eventsData, error: eventsErr },
+      { data: registrationsData, error: regErr },
+      { count: participantsDbCount },
+      { data: bannersData, error: banErr },
+      { count: categoriesCount },
+      { count: finalistsDbCount },
+    ] = await Promise.all([
+      supabase
+        .from("events")
+        .select("id, title, slug, event_date, status, is_published, banner_image, thumbnail_image, venue, city, current_participants, created_at, updated_at")
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("registrations")
+        .select("id, registration_number, event_id, participant_id, category_id, registration_status, payment_status, amount, registration_date, created_at, participants(full_name, phone), event_categories(name)")
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("participants")
+        .select("id", { count: "exact", head: true }),
+      supabase
+        .from("banners")
+        .select("id, title, subtitle, image_url, mobile_image_url, link_url, button_text, banner_type, display_order, is_active, start_date, end_date, created_at")
+        .order("display_order", { ascending: true })
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("event_categories")
+        .select("id", { count: "exact", head: true })
+        .eq("is_active", true),
+      supabase
+        .from("event_results")
+        .select("id", { count: "exact", head: true })
+        .eq("result_type", "finalist"),
+    ]);
 
     if (eventsErr) {
       console.warn("GET /api/admin/dashboard events query warning:", eventsErr.message);
+    }
+    if (regErr) {
+      console.warn("GET /api/admin/dashboard registrations query warning:", regErr.message);
+    }
+    if (banErr) {
+      console.warn("GET /api/admin/dashboard banners query warning:", banErr.message);
     }
 
     const events = eventsData || [];
@@ -46,32 +82,16 @@ export async function GET(request: Request) {
     let draftEventsCount = 0;
 
     events.forEach((evt) => {
-      const evtDate = evt.event_date ? new Date(evt.event_date) : null;
-      const statusLower = (evt.status || "").toLowerCase();
-
-      if (statusLower === "draft") {
+      if (isDraftEvent(evt)) {
         draftEventsCount++;
-      } else if (statusLower === "completed" || (evtDate && evtDate < now && statusLower !== "ongoing")) {
+      } else if (isCompletedEvent(evt)) {
         completedEventsCount++;
-      } else {
-        if (evt.is_published || statusLower === "published" || statusLower === "registration_open" || statusLower === "ongoing") {
-          activeEvents++;
-        }
-        if (statusLower === "published" || statusLower === "registration_open" || (evtDate && evtDate >= now)) {
-          upcomingEventsCount++;
-        }
+      } else if (isUpcomingEvent(evt)) {
+        upcomingEventsCount++;
+      } else if (isPublishedEvent(evt)) {
+        activeEvents++;
       }
     });
-
-    // 2. Fetch Registrations
-    const { data: registrationsData, error: regErr } = await supabase
-      .from("registrations")
-      .select("id, registration_number, event_id, participant_id, registration_status, payment_status, amount, registration_date, created_at")
-      .order("created_at", { ascending: false });
-
-    if (regErr) {
-      console.warn("GET /api/admin/dashboard registrations query warning:", regErr.message);
-    }
 
     const registrations = registrationsData || [];
     let totalRegistrations = registrations.length;
@@ -101,26 +121,10 @@ export async function GET(request: Request) {
       }
     });
 
-    // 3. Fetch Participants Master Registry Count
-    const { count: participantsDbCount } = await supabase
-      .from("participants")
-      .select("id", { count: "exact", head: true });
-
     const totalUniqueParticipants = Math.max(
       uniqueParticipantSet.size,
       participantsDbCount || 0
     );
-
-    // 4. Fetch Banners
-    const { data: bannersData, error: banErr } = await supabase
-      .from("banners")
-      .select("id, title, subtitle, image_url, mobile_image_url, link_url, button_text, banner_type, display_order, is_active, start_date, end_date, created_at")
-      .order("display_order", { ascending: true })
-      .order("created_at", { ascending: false });
-
-    if (banErr) {
-      console.warn("GET /api/admin/dashboard banners query warning:", banErr.message);
-    }
 
     const banners = bannersData || [];
     let totalBanners = banners.length;
@@ -132,12 +136,6 @@ export async function GET(request: Request) {
       if (b.start_date && new Date(b.start_date) > now) scheduledBanners++;
       return b.is_active;
     });
-
-    // 5. Fetch Event Categories
-    const { count: categoriesCount } = await supabase
-      .from("event_categories")
-      .select("id", { count: "exact", head: true })
-      .eq("is_active", true);
 
     const totalCategories = categoriesCount || 0;
 
@@ -278,6 +276,24 @@ export async function GET(request: Request) {
       { name: "Draft", count: statusCounts.draft, color: "#F59E0B" },
     ];
 
+    const qualifiedRegistrationsCount = registrations.filter(
+      (r: any) => (r.registration_status || "").toLowerCase() === "qualified"
+    ).length;
+
+    const recentRegistrations = registrations.slice(0, 6).map((reg: any) => {
+      const evt = eventMap.get(reg.event_id);
+      const pInfo = Array.isArray(reg.participants) ? reg.participants[0] : reg.participants;
+      const cInfo = Array.isArray(reg.event_categories) ? reg.event_categories[0] : reg.event_categories;
+      return {
+        id: reg.id,
+        full_name: pInfo?.full_name || "Participant",
+        phone: pInfo?.phone || "",
+        event_title: evt?.title || "Event",
+        category_name: cInfo?.name || "Solo Dance",
+        payment_status: reg.payment_status || "pending",
+      };
+    });
+
     return NextResponse.json({
       success: true,
       stats: {
@@ -293,6 +309,7 @@ export async function GET(request: Request) {
           confirmedRegistrations: confirmedRegistrations,
           pendingRegistrations: pendingRegistrations,
           uniqueParticipants: totalUniqueParticipants,
+          finalists: Math.max(finalistsDbCount || 0, qualifiedRegistrationsCount),
         },
         revenue: {
           total: totalRevenue,
@@ -309,6 +326,7 @@ export async function GET(request: Request) {
       heroBanners,
       upcomingEvents: upcomingEventsList,
       recentEvents: recentEventsList,
+      recentRegistrations,
       recentActivities,
       charts: {
         registrationTrend,

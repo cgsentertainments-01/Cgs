@@ -6,12 +6,14 @@ import { Banner } from "@/types/banner";
 import { DEFAULT_HERO_BANNERS } from "@/lib/default-data";
 import { BannerCarousel } from "./BannerCarousel";
 
-export function Hero() {
-  const [banners, setBanners] = useState<Banner[]>([]);
-  const [loading, setLoading] = useState(true);
+export function Hero({ initialBanners }: { initialBanners?: Banner[] }) {
+  const hasInitial = Array.isArray(initialBanners) && initialBanners.length > 0;
+  const [banners, setBanners] = useState<Banner[]>(hasInitial ? initialBanners : []);
+  const [loading, setLoading] = useState(!hasInitial);
 
-  // Fetch active promotional/hero banners configured in Admin Panel / Database
+  // Fetch active promotional/hero banners configured in Admin Panel / Database if not provided by SSR
   useEffect(() => {
+    if (hasInitial) return;
     let isMounted = true;
 
     getBanners()

@@ -31,41 +31,21 @@ export default function AdminDashboardPage() {
   const fetchDashboardData = async () => {
     try {
       setLoading(true);
-      const [evtRes, partRes] = await Promise.all([
-        fetch("/api/events?all=true", { cache: "no-store" }),
-        fetch("/api/participants", { cache: "no-store" }),
-      ]);
-
-      let eventsList: any[] = [];
-      let participantsList: any[] = [];
-
-      if (evtRes.ok) {
-        const eData = await evtRes.json();
-        eventsList = eData.events || [];
+      const res = await fetch("/api/admin/dashboard", { cache: "no-store" });
+      if (res.ok) {
+        const data = await res.json();
+        const s = data.stats || {};
+        setStats({
+          activeEvents: s.events?.active || 0,
+          upcomingEvents: s.events?.upcoming || 0,
+          totalRegistrations: s.participants?.totalRegistrations || 0,
+          paidRegistrations: s.participants?.confirmedRegistrations || 0,
+          pendingRegistrations: s.participants?.pendingRegistrations || 0,
+          currentCompetitions: (s.events?.total || 0) * 3 || 4,
+          finalists: s.participants?.finalists || 0,
+        });
+        setRecentRegistrations(data.recentRegistrations || []);
       }
-
-      if (partRes.ok) {
-        const pData = await partRes.json();
-        participantsList = pData.participants || [];
-      }
-
-      const active = eventsList.filter((e) => e.status === "registration_open" || e.status === "ongoing" || e.status === "live").length;
-      const upcoming = eventsList.filter((e) => e.status === "upcoming").length;
-      const paid = participantsList.filter((p) => p.payment_status === "paid").length;
-      const pending = participantsList.length - paid;
-      const finalists = participantsList.filter((p) => p.result?.result_type === "finalist" || p.registration_status === "qualified").length;
-
-      setStats({
-        activeEvents: active,
-        upcomingEvents: upcoming,
-        totalRegistrations: participantsList.length,
-        paidRegistrations: paid,
-        pendingRegistrations: pending,
-        currentCompetitions: eventsList.length * 3 || 4,
-        finalists: finalists,
-      });
-
-      setRecentRegistrations(participantsList.slice(0, 6));
     } catch (err) {
       console.error("Dashboard data fetch error:", err);
     } finally {

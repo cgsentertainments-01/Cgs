@@ -58,7 +58,7 @@ export function BannerCarousel({ banners }: BannerCarouselProps) {
     }, 3000);
 
     return () => clearInterval(timer);
-  }, [total, isHovered, isInView, isPageVisible, handleNext, currentIndex]);
+  }, [total, isHovered, isInView, isPageVisible, handleNext]);
 
   // Touch Swipe Handlers for mobile & touch viewports
   const handleTouchStart = (e: React.TouchEvent) => {

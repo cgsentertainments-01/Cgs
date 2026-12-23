@@ -9,6 +9,14 @@ import { useAuth } from "@/context/AuthContext";
 import { UserDropdown } from "@/components/auth/UserDropdown";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
 
+const NAV_ITEMS = [
+  { label: "Home", href: "/" },
+  { label: "Events", href: "/events" },
+  { label: "Category", href: "/categories" },
+  { label: "FAQs", href: "/faqs" },
+  { label: "Contact Us", href: "/contact" },
+] as const;
+
 export function Navbar() {
   const pathname = usePathname();
   const { user } = useAuth();
@@ -46,14 +54,6 @@ export function Navbar() {
     window.addEventListener("scroll", handleScroll, { passive: true });
     return () => window.removeEventListener("scroll", handleScroll);
   }, []);
-
-  const navItems = [
-    { label: "Home", href: "/" },
-    { label: "Events", href: "/events" },
-    { label: "Category", href: "/categories" },
-    { label: "FAQs", href: "/faqs" },
-    { label: "Contact Us", href: "/contact" },
-  ];
 
   return (
     <>
@@ -107,6 +107,8 @@ export function Navbar() {
               <img
                 src="/images/logos/logo.png"
                 alt="CGS Entertainments Logo"
+                width={210}
+                height={50}
                 style={{
                   height: 50,
                   width: "auto",
@@ -138,7 +140,7 @@ export function Navbar() {
 
           {/* Nav Links (Desktop & Tablet) */}
           <nav style={{ display: "flex", alignItems: "center", gap: 28 }} className="cgs-nav-desktop">
-            {navItems.map(({ label, href }) => {
+            {NAV_ITEMS.map(({ label, href }) => {
               const active = pathname === href;
               return (
                 <Link
@@ -208,6 +210,8 @@ export function Navbar() {
             )}
 
             <button
+              type="button"
+              aria-label={mobileOpen ? "Close menu" : "Open menu"}
               onClick={() => setMobileOpen(!mobileOpen)}
               className="cgs-hamburger"
               style={{
@@ -235,7 +239,7 @@ export function Navbar() {
               borderRadius: "0 0 20px 20px",
             }}
           >
-            {navItems.map(({ label, href }) => (
+            {NAV_ITEMS.map(({ label, href }) => (
               <Link
                 key={label}
                 href={href}

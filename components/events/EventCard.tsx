@@ -11,12 +11,12 @@ export type EventType = {
   id: string;
   title: string;
   slug: string;
-  badge: string;
+  badge?: string;
   badgeBg?: string;
   category?: string;
-  date: string;
-  location: string;
-  img: string;
+  date?: string;
+  location?: string;
+  img?: string;
   short_description?: string;
   description?: string;
   status?: string;
@@ -33,7 +33,7 @@ export type EventType = {
 
 export type EventData = EventType;
 
-export function EventCard({ evt, priority = false }: { evt: EventType; priority?: boolean }) {
+export const EventCard = React.memo(function EventCard({ evt, priority = false }: { evt: EventType; priority?: boolean }) {
   const [hovered, setHovered] = useState(false);
   const [isSaved, setIsSaved] = useState(false);
   const [imgError, setImgError] = useState(false);
@@ -337,6 +337,6 @@ export function EventCard({ evt, priority = false }: { evt: EventType; priority?
       `}</style>
     </div>
   );
-}
+});
 
 export default EventCard;

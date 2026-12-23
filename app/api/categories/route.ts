@@ -112,53 +112,47 @@ export async function GET(request: Request) {
     let categories: any[] = [];
     let eventsList: any[] = [];
 
-    // Fetch categories directly from Supabase ordered by display_order
+    // Fetch categories and events in parallel from Supabase
     if (isSupabaseServerConfigured()) {
       try {
         const supabaseAdmin = getSupabaseAdmin() || clientSupabase;
         if (supabaseAdmin) {
-          let query = supabaseAdmin
+          let catQuery = supabaseAdmin
             .from("event_categories")
             .select("id, name, slug, description, image, is_active, display_order, created_at, updated_at")
             .order("display_order", { ascending: true });
 
           if (!includeInactive) {
-            query = query.eq("is_active", true);
+            catQuery = catQuery.eq("is_active", true);
           }
 
-          const { data, error } = await query;
+          const [catResult, evtResult] = await Promise.all([
+            catQuery,
+            supabaseAdmin
+              .from("events")
+              .select("id, category_id, is_published, status, event_categories(name)"),
+          ]);
 
-          if (error) {
-            console.warn("Supabase query event_categories warning:", error.message);
-          } else if (data && data.length > 0) {
-            categories = data;
+          if (catResult.error) {
+            console.warn("Supabase query event_categories warning:", catResult.error.message);
+          } else if (catResult.data && catResult.data.length > 0) {
+            categories = catResult.data;
+          }
+
+          if (evtResult.data) {
+            eventsList = evtResult.data;
           }
         }
       } catch (dbErr) {
         console.warn("Exception connecting to Supabase for categories:", dbErr);
       }
+    } else {
+      eventsList = DEFAULT_FALLBACK_EVENTS;
     }
 
     // Fallback to default categories if empty or DB is not reachable
     if (categories.length === 0) {
       categories = DEFAULT_FALLBACK_CATEGORIES;
-    }
-
-    // Fetch events to compute dynamic category event counts
-    if (isSupabaseServerConfigured()) {
-      try {
-        const supabaseAdmin = getSupabaseAdmin() || clientSupabase;
-        if (supabaseAdmin) {
-          const { data: dbEvts } = await supabaseAdmin
-            .from("events")
-            .select("id, category_id, is_published, status, event_categories(name)");
-          if (dbEvts) eventsList = dbEvts;
-        }
-      } catch (evtErr) {
-        console.warn("Exception querying events for category counts:", evtErr);
-      }
-    } else {
-      eventsList = DEFAULT_FALLBACK_EVENTS;
     }
 
     const storeEvts = getStoreEvents();

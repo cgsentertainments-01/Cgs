@@ -740,6 +740,19 @@ export async function GET(request: Request) {
       return NextResponse.json({ success: false, error: error.message }, { status: 500 });
     }
 
+    const signedUrlCache = new Map<string, Promise<string | null>>();
+    const resolveCachedUrl = (raw: string | null) => {
+      if (!raw || typeof raw !== "string") return Promise.resolve(null);
+      const key = raw.trim();
+      if (!key) return Promise.resolve(null);
+      let cached = signedUrlCache.get(key);
+      if (!cached) {
+        cached = resolveStorageSignedUrl(supabase, key);
+        signedUrlCache.set(key, cached);
+      }
+      return cached;
+    };
+
     const formattedRegistrations = await Promise.all(
       (registrations || []).map(async (reg: any) => {
         let parsedNotes: any = {};
@@ -814,17 +827,21 @@ export async function GET(request: Request) {
           parsedNotes.videoPath ||
           null;
 
-        const signedIdProofUrl = await resolveStorageSignedUrl(supabase, rawIdProofUrl);
-        const signedPhotoUrl = await resolveStorageSignedUrl(supabase, rawPhotoUrl);
-        const signedVideoUrl = await resolveStorageSignedUrl(supabase, rawVideoUrl);
+        const docKeys = Object.keys(rawDocumentUrls).filter(
+          (k) => typeof rawDocumentUrls[k] === "string" && rawDocumentUrls[k].trim()
+        );
+
+        const [signedIdProofUrl, signedPhotoUrl, signedVideoUrl, ...signedDocValues] = await Promise.all([
+          resolveCachedUrl(rawIdProofUrl),
+          resolveCachedUrl(rawPhotoUrl),
+          resolveCachedUrl(rawVideoUrl),
+          ...docKeys.map((k) => resolveCachedUrl(rawDocumentUrls[k])),
+        ]);
 
         const resolvedDocumentUrls: Record<string, string> = {};
-        for (const k of Object.keys(rawDocumentUrls)) {
-          const val = rawDocumentUrls[k];
-          if (typeof val === "string" && val.trim()) {
-            resolvedDocumentUrls[k] = (await resolveStorageSignedUrl(supabase, val)) || val;
-          }
-        }
+        docKeys.forEach((k, idx) => {
+          resolvedDocumentUrls[k] = signedDocValues[idx] || rawDocumentUrls[k];
+        });
 
         if (signedIdProofUrl) {
           resolvedDocumentUrls.idProof = signedIdProofUrl;

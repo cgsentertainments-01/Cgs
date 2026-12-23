@@ -82,6 +82,53 @@ export async function GET(request: Request) {
   const limitParam = parseInt(searchParams.get("limit") || "8", 10);
 
   try {
+    // Fast path: Single lookup by slug or id directly in Supabase (avoids scanning entire events table)
+    if (slugParam) {
+      const cleanParam = normalizeIdentifier(slugParam);
+      if (!cleanParam) {
+        return NextResponse.json({ error: "Event not found" }, { status: 404 });
+      }
+      const isUUID = isValidUUID(cleanParam);
+
+      if (isSupabaseServerConfigured()) {
+        const dbClient = getSupabaseAdmin() || clientSupabase;
+        if (dbClient) {
+          let query = dbClient.from("events").select("*, event_categories(name)");
+          query = isUUID ? query.eq("id", cleanParam) : query.eq("slug", cleanParam);
+
+          let { data: directEvt, error: directErr } = await query.maybeSingle();
+
+          if (directErr) {
+            let fallbackQuery = dbClient.from("events").select("*");
+            fallbackQuery = isUUID ? fallbackQuery.eq("id", cleanParam) : fallbackQuery.eq("slug", cleanParam);
+            const fbRes = await fallbackQuery.maybeSingle();
+            directEvt = fbRes.data;
+          }
+
+          if (directEvt) {
+            return NextResponse.json(
+              { event: transformDbEvent(directEvt) },
+              { status: 200, headers: { "Cache-Control": "public, s-maxage=30, stale-while-revalidate=60" } }
+            );
+          }
+        }
+      }
+
+      const fallbackEvt = DEFAULT_FALLBACK_EVENTS.map(transformDbEvent).find((e) =>
+        isUUID
+          ? String(e.id).toLowerCase() === cleanParam.toLowerCase()
+          : String(e.slug).toLowerCase() === cleanParam.toLowerCase()
+      );
+      if (fallbackEvt) {
+        return NextResponse.json(
+          { event: fallbackEvt },
+          { status: 200, headers: { "Cache-Control": "public, s-maxage=30, stale-while-revalidate=60" } }
+        );
+      }
+
+      return NextResponse.json({ error: "Event not found" }, { status: 404 });
+    }
+
     let supabaseEvents: any[] = [];
 
     // 1. Query Supabase events table directly so updates in Supabase reflect immediately.
@@ -122,78 +169,6 @@ export async function GET(request: Request) {
 
     // Supabase DB is the single source of truth for events
     let allEventsList = (supabaseEvents || []).map(transformDbEvent);
-
-    // Single lookup by slug or id
-    if (slugParam) {
-      const cleanParam = normalizeIdentifier(slugParam);
-      const isUUID = isValidUUID(cleanParam);
-      const paramType = isUUID ? "UUID" : "slug";
-
-      if (!cleanParam) {
-        return NextResponse.json({ error: "Event not found" }, { status: 404 });
-      }
-
-      // First, search loaded cache/store
-      const foundInCache = allEventsList.find((e) => {
-        if (isUUID) {
-          return String(e.id).toLowerCase() === cleanParam.toLowerCase();
-        } else {
-          return String(e.slug).toLowerCase() === cleanParam.toLowerCase();
-        }
-      });
-
-      if (foundInCache) {
-        return NextResponse.json(
-          { event: foundInCache },
-          {
-            status: 200,
-            headers: {
-              "Cache-Control": "no-store",
-            },
-          }
-        );
-      }
-
-      // Direct query in Supabase if not found in memory store
-      const dbClient = isSupabaseServerConfigured() ? (getSupabaseAdmin() || clientSupabase) : null;
-      if (dbClient) {
-        let query = dbClient.from("events").select("*, event_categories(name)");
-        if (isUUID) {
-          query = query.eq("id", cleanParam);
-        } else {
-          query = query.eq("slug", cleanParam);
-        }
-
-        let { data: directEvt, error: directErr } = await query.maybeSingle();
-
-        // Fallback query if category join fails
-        if (directErr) {
-          let fallbackQuery = dbClient.from("events").select("*");
-          if (isUUID) {
-            fallbackQuery = fallbackQuery.eq("id", cleanParam);
-          } else {
-            fallbackQuery = fallbackQuery.eq("slug", cleanParam);
-          }
-          const fbRes = await fallbackQuery.maybeSingle();
-          directEvt = fbRes.data;
-        }
-
-        if (directEvt) {
-          const transformed = transformDbEvent(directEvt);
-          return NextResponse.json(
-            { event: transformed },
-            {
-              status: 200,
-              headers: {
-                "Cache-Control": "no-store",
-              },
-            }
-          );
-        }
-      }
-
-      return NextResponse.json({ error: "Event not found" }, { status: 404 });
-    }
 
     // Filter upcoming/public events if requested
     if (isUpcomingParam) {
@@ -239,7 +214,9 @@ export async function GET(request: Request) {
       {
         status: 200,
         headers: {
-          "Cache-Control": "no-store",
+          "Cache-Control": isAllParam
+            ? "no-store"
+            : "public, s-maxage=30, stale-while-revalidate=60",
         },
       }
     );

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo, useDeferredValue } from "react";
 import {
   Ticket,
   Search,
@@ -114,34 +114,37 @@ export default function AdminRegistrationsPage() {
 
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 25;
+  const deferredSearch = useDeferredValue(searchQuery);
 
-  const filteredRegistrations = registrations.filter((reg) => {
-    const searchLower = searchQuery.toLowerCase();
-    const rzpId = getRazorpayPaymentId(reg).toLowerCase();
-    const matchesSearch =
-      (reg.registration_number || "").toLowerCase().includes(searchLower) ||
-      (reg.participants?.full_name || "").toLowerCase().includes(searchLower) ||
-      (reg.participants?.email || "").toLowerCase().includes(searchLower) ||
-      (reg.participants?.phone || "").toLowerCase().includes(searchLower) ||
-      (reg.events?.title || "").toLowerCase().includes(searchLower) ||
-      (reg.participation_type || "").toLowerCase().includes(searchLower) ||
-      (reg.team_name || "").toLowerCase().includes(searchLower) ||
-      rzpId.includes(searchLower);
+  const filteredRegistrations = useMemo(() => {
+    const searchLower = deferredSearch.toLowerCase();
+    return registrations.filter((reg) => {
+      const rzpId = getRazorpayPaymentId(reg).toLowerCase();
+      const matchesSearch =
+        (reg.registration_number || "").toLowerCase().includes(searchLower) ||
+        (reg.participants?.full_name || "").toLowerCase().includes(searchLower) ||
+        (reg.participants?.email || "").toLowerCase().includes(searchLower) ||
+        (reg.participants?.phone || "").toLowerCase().includes(searchLower) ||
+        (reg.events?.title || "").toLowerCase().includes(searchLower) ||
+        (reg.participation_type || "").toLowerCase().includes(searchLower) ||
+        (reg.team_name || "").toLowerCase().includes(searchLower) ||
+        rzpId.includes(searchLower);
 
-    const payStatus = (reg.payment_status || "unpaid").toLowerCase();
-    const regStatus = (reg.registration_status || "pending").toLowerCase();
+      const payStatus = (reg.payment_status || "unpaid").toLowerCase();
+      const regStatus = (reg.registration_status || "pending").toLowerCase();
 
-    let matchesStatus = true;
-    if (statusFilter !== "all") {
-      if (statusFilter === "paid") matchesStatus = payStatus === "paid";
-      else if (statusFilter === "pending") matchesStatus = payStatus === "pending" || payStatus === "unpaid" || regStatus === "payment_pending";
-      else if (statusFilter === "failed") matchesStatus = payStatus === "failed";
-      else if (statusFilter === "refunded") matchesStatus = payStatus === "refunded";
-      else matchesStatus = payStatus === statusFilter || regStatus === statusFilter;
-    }
+      let matchesStatus = true;
+      if (statusFilter !== "all") {
+        if (statusFilter === "paid") matchesStatus = payStatus === "paid";
+        else if (statusFilter === "pending") matchesStatus = payStatus === "pending" || payStatus === "unpaid" || regStatus === "payment_pending";
+        else if (statusFilter === "failed") matchesStatus = payStatus === "failed";
+        else if (statusFilter === "refunded") matchesStatus = payStatus === "refunded";
+        else matchesStatus = payStatus === statusFilter || regStatus === statusFilter;
+      }
 
-    return matchesSearch && matchesStatus;
-  });
+      return matchesSearch && matchesStatus;
+    });
+  }, [registrations, deferredSearch, statusFilter]);
 
   const totalPages = Math.ceil(filteredRegistrations.length / pageSize) || 1;
   const paginatedRegistrations = filteredRegistrations.slice(

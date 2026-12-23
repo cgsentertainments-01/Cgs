@@ -103,30 +103,32 @@ export async function GET(
       return NextResponse.json({ error: "Missing event ID" }, { status: 400 });
     }
 
-    const supabase = await getAdminDbClient("events");
+    const supabase = getSupabaseAdmin();
     if (supabase) {
-      const resolved = await resolveEventId(supabase, id);
-      if (resolved) {
-        const { data, error } = await supabase
-          .from("events")
-          .select("*, event_categories(name)")
-          .eq("id", resolved.uuid)
-          .maybeSingle();
+      let query = supabase.from("events").select("*, event_categories(name)");
+      query = isValidUUID(id)
+        ? query.or(`id.eq.${id},slug.eq.${id}`)
+        : query.eq("slug", id);
 
-        if (data && !error) {
-          const transformed = transformDbEvent(data);
-          return NextResponse.json({ event: transformed });
-        }
+      const { data, error } = await query.limit(1).maybeSingle();
+      if (data && !error) {
+        return NextResponse.json(
+          { event: transformDbEvent(data) },
+          { headers: { "Cache-Control": "public, s-maxage=30, stale-while-revalidate=60" } }
+        );
+      }
 
-        const { data: fallbackData } = await supabase
-          .from("events")
-          .select("*")
-          .eq("id", resolved.uuid)
-          .maybeSingle();
-
+      if (error) {
+        let fbQuery = supabase.from("events").select("*");
+        fbQuery = isValidUUID(id)
+          ? fbQuery.or(`id.eq.${id},slug.eq.${id}`)
+          : fbQuery.eq("slug", id);
+        const { data: fallbackData } = await fbQuery.limit(1).maybeSingle();
         if (fallbackData) {
-          const transformed = transformDbEvent(fallbackData);
-          return NextResponse.json({ event: transformed });
+          return NextResponse.json(
+            { event: transformDbEvent(fallbackData) },
+            { headers: { "Cache-Control": "public, s-maxage=30, stale-while-revalidate=60" } }
+          );
         }
       }
     }

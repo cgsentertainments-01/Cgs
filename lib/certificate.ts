@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "crypto";
+// Browser & Node-compatible certificate helpers (no Node-only built-ins)
 
 export interface CertificateEligibility {
   eligible: boolean;
@@ -219,7 +219,9 @@ export function generateCertificateNumber(year: number = new Date().getFullYear(
  * Generate secure verification token.
  */
 export function generateVerificationToken(): string {
-  return randomBytes(32).toString("hex");
+  const bytes = new Uint8Array(32);
+  globalThis.crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 /**

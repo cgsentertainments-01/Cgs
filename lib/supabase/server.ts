@@ -36,12 +36,21 @@ export async function createClient() {
  * cookie-authenticated SSR client so operations run under the logged-in admin's
  * RLS session.
  */
+let serviceRoleVerified: boolean | null = null;
+
 export async function getAdminDbClient(probeTable = "events") {
   const adminClient = getSupabaseAdmin();
   if (adminClient) {
-    const { error } = await adminClient.from(probeTable).select("id").limit(1);
-    if (!error || error.code !== "42501") {
+    if (serviceRoleVerified === true) {
       return adminClient;
+    }
+    if (serviceRoleVerified === null) {
+      const { error } = await adminClient.from(probeTable).select("id").limit(1);
+      if (!error || error.code !== "42501") {
+        serviceRoleVerified = true;
+        return adminClient;
+      }
+      serviceRoleVerified = false;
     }
   }
   return await createClient();

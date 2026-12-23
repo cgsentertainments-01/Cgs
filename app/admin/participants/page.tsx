@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback, Suspense } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useDeferredValue, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   Users,
@@ -97,49 +97,48 @@ function AdminParticipantsContent() {
     fetchParticipants();
   }, [fetchParticipants]);
 
-  const filteredParticipants = participants.filter((p) => {
-    // Search filter
-    const matchesSearch =
-      !searchQuery ||
-      p.full_name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      p.email?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      p.phone?.includes(searchQuery) ||
-      p.registration_number?.toLowerCase().includes(searchQuery.toLowerCase());
+  const deferredSearch = useDeferredValue(searchQuery);
 
-    // Event filter
-    const matchesEvent =
-      selectedEventId === "all" || p.event_id === selectedEventId;
+  const filteredParticipants = useMemo(() => {
+    const searchLower = deferredSearch.toLowerCase();
+    return participants.filter((p) => {
+      const matchesSearch =
+        !searchLower ||
+        p.full_name?.toLowerCase().includes(searchLower) ||
+        p.email?.toLowerCase().includes(searchLower) ||
+        p.phone?.includes(deferredSearch) ||
+        p.registration_number?.toLowerCase().includes(searchLower);
 
-    // Competition filter
-    const matchesCompetition =
-      selectedCompetition === "all" ||
-      p.category_name?.toLowerCase().includes(selectedCompetition.toLowerCase());
+      const matchesEvent =
+        selectedEventId === "all" || p.event_id === selectedEventId;
 
-    // Type filter
-    const matchesType =
-      selectedType === "all" ||
-      p.participation_type?.toLowerCase() === selectedType.toLowerCase();
+      const matchesCompetition =
+        selectedCompetition === "all" ||
+        p.category_name?.toLowerCase().includes(selectedCompetition.toLowerCase());
 
-    // Payment filter
-    const matchesPayment =
-      selectedPayment === "all" ||
-      p.payment_status?.toLowerCase() === selectedPayment.toLowerCase();
+      const matchesType =
+        selectedType === "all" ||
+        p.participation_type?.toLowerCase() === selectedType.toLowerCase();
 
-    // Status filter
-    const matchesStatus =
-      selectedStatus === "all" ||
-      p.registration_status?.toLowerCase() === selectedStatus.toLowerCase() ||
-      p.result?.result_type?.toLowerCase() === selectedStatus.toLowerCase();
+      const matchesPayment =
+        selectedPayment === "all" ||
+        p.payment_status?.toLowerCase() === selectedPayment.toLowerCase();
 
-    return (
-      matchesSearch &&
-      matchesEvent &&
-      matchesCompetition &&
-      matchesType &&
-      matchesPayment &&
-      matchesStatus
-    );
-  });
+      const matchesStatus =
+        selectedStatus === "all" ||
+        p.registration_status?.toLowerCase() === selectedStatus.toLowerCase() ||
+        p.result?.result_type?.toLowerCase() === selectedStatus.toLowerCase();
+
+      return (
+        matchesSearch &&
+        matchesEvent &&
+        matchesCompetition &&
+        matchesType &&
+        matchesPayment &&
+        matchesStatus
+      );
+    });
+  }, [participants, deferredSearch, selectedEventId, selectedCompetition, selectedType, selectedPayment, selectedStatus]);
 
   const getPaymentBadge = (status?: string) => {
     if (status === "paid") return { label: "PAID", bg: "#DCFCE7", color: "#15803D" };

@@ -75,9 +75,10 @@ const DEFAULT_HOME_CATEGORIES: CategoryDbItem[] = [
   },
 ];
 
-export function HomeCategories() {
-  const [categories, setCategories] = useState<CategoryDbItem[]>([]);
-  const [loading, setLoading] = useState(true);
+export function HomeCategories({ initialCategories }: { initialCategories?: CategoryDbItem[] }) {
+  const hasInitial = Array.isArray(initialCategories) && initialCategories.length > 0;
+  const [categories, setCategories] = useState<CategoryDbItem[]>(hasInitial ? initialCategories : []);
+  const [loading, setLoading] = useState(!hasInitial);
   const [error, setError] = useState(false);
 
   const fetchAdminCategories = async () => {
@@ -100,8 +101,9 @@ export function HomeCategories() {
   };
 
   useEffect(() => {
+    if (hasInitial) return;
     fetchAdminCategories();
-  }, []);
+  }, [hasInitial]);
 
   return (
     <section

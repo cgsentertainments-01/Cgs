@@ -80,18 +80,7 @@ export async function GET(request: Request) {
     const searchVal = (searchParams.get("search") || "").trim().toLowerCase();
     const eventIdParam = searchParams.get("eventId") || searchParams.get("event_id");
 
-    // 1. Fetch all events for filter dropdowns
-    const { data: allEventsData } = await supabase
-      .from("events")
-      .select("id, title, slug, event_date, venue, city")
-      .order("title", { ascending: true });
-
-    const eventsMap: Record<string, any> = {};
-    (allEventsData || []).forEach((e) => {
-      eventsMap[e.id] = e;
-    });
-
-    // 2. Fetch registrations (Authoritative source for Participant Registry entries)
+    // 1 & 2. Fetch events and registrations in parallel
     let regQuery = supabase
       .from("registrations")
       .select("id, registration_number, event_id, participant_id, category_id, dance_style_id, registration_status, payment_status, registration_date, amount, notes, document_urls, created_at")
@@ -101,7 +90,18 @@ export async function GET(request: Request) {
       regQuery = regQuery.eq("event_id", eventIdParam);
     }
 
-    const { data: registrations, error: regErr } = await regQuery;
+    const [{ data: allEventsData }, { data: registrations, error: regErr }] = await Promise.all([
+      supabase
+        .from("events")
+        .select("id, title, slug, event_date, venue, city")
+        .order("title", { ascending: true }),
+      regQuery,
+    ]);
+
+    const eventsMap: Record<string, any> = {};
+    (allEventsData || []).forEach((e) => {
+      eventsMap[e.id] = e;
+    });
 
     if (regErr) {
       console.warn("GET /api/participants DB warning:", regErr.message);
@@ -120,67 +120,75 @@ export async function GET(request: Request) {
       });
     }
 
-    // 3. Fetch linked participant profile records for active registrations
+    // 3-6. Fetch linked participants, categories, results, and documents in parallel
     const participantIds = Array.from(new Set(registrations.map((r) => r.participant_id).filter(Boolean)));
-    let participantsMap: Record<string, any> = {};
-    if (participantIds.length > 0) {
-      const { data: participants } = await supabase
-        .from("participants")
-        .select("id, participant_number, full_name, email, phone, date_of_birth, gender, city, state, profile_photo, video_path, video_url, created_at")
-        .in("id", participantIds);
-      
-      (participants || []).forEach((p) => {
-        participantsMap[p.id] = p;
-      });
-    }
-
-    // 4. Fetch linked categories
     const categoryIds = Array.from(new Set(registrations.map((r) => r.category_id).filter(Boolean)));
-    let categoriesMap: Record<string, any> = {};
-    if (categoryIds.length > 0) {
-      const { data: catData } = await supabase
-        .from("event_categories")
-        .select("id, name, slug")
-        .in("id", categoryIds);
-      if (catData) {
-        catData.forEach((c) => {
-          categoriesMap[c.id] = c;
-        });
-      }
-    }
 
-    // 5. Fetch Event Results for registered participants
-    let resultsMap: Record<string, any> = {};
-    if (participantIds.length > 0) {
-      const { data: resultsList } = await supabase
-        .from("event_results")
-        .select("id, event_id, participant_id, result_type, rank, score, certificate_url, remarks, created_at")
-        .in("participant_id", participantIds);
+    const [participantsRes, categoriesRes, resultsRes, docsRes] = await Promise.all([
+      participantIds.length > 0
+        ? supabase
+            .from("participants")
+            .select("id, participant_number, full_name, email, phone, date_of_birth, gender, city, state, profile_photo, video_path, video_url, created_at")
+            .in("id", participantIds)
+        : Promise.resolve({ data: [] as any[] }),
+      categoryIds.length > 0
+        ? supabase
+            .from("event_categories")
+            .select("id, name, slug")
+            .in("id", categoryIds)
+        : Promise.resolve({ data: [] as any[] }),
+      participantIds.length > 0
+        ? supabase
+            .from("event_results")
+            .select("id, event_id, participant_id, result_type, rank, score, certificate_url, remarks, created_at")
+            .in("participant_id", participantIds)
+        : Promise.resolve({ data: [] as any[] }),
+      participantIds.length > 0
+        ? supabase
+            .from("participant_documents")
+            .select("id, participant_id, document_type, document_url, file_name")
+            .in("participant_id", participantIds)
+        : Promise.resolve({ data: [] as any[] }),
+    ]);
 
-      (resultsList || []).forEach((r) => {
-        resultsMap[`${r.event_id}_${r.participant_id}`] = r;
-      });
-    }
+    const participantsMap: Record<string, any> = {};
+    (participantsRes.data || []).forEach((p: any) => {
+      participantsMap[p.id] = p;
+    });
 
-    // 6. Fetch participant documents for audition media
+    const categoriesMap: Record<string, any> = {};
+    (categoriesRes.data || []).forEach((c: any) => {
+      categoriesMap[c.id] = c;
+    });
+
+    const resultsMap: Record<string, any> = {};
+    (resultsRes.data || []).forEach((r: any) => {
+      resultsMap[`${r.event_id}_${r.participant_id}`] = r;
+    });
+
     const docsByParticipantId: Record<string, Record<string, string>> = {};
-    if (participantIds.length > 0) {
-      const { data: docs } = await supabase
-        .from("participant_documents")
-        .select("id, participant_id, document_type, document_url, file_name")
-        .in("participant_id", participantIds);
-
-      if (docs) {
-        docs.forEach((doc) => {
-          if (doc.participant_id && doc.document_url) {
-            if (!docsByParticipantId[doc.participant_id]) {
-              docsByParticipantId[doc.participant_id] = {};
-            }
-            docsByParticipantId[doc.participant_id][doc.document_type] = doc.document_url;
-          }
-        });
+    (docsRes.data || []).forEach((doc: any) => {
+      if (doc.participant_id && doc.document_url) {
+        if (!docsByParticipantId[doc.participant_id]) {
+          docsByParticipantId[doc.participant_id] = {};
+        }
+        docsByParticipantId[doc.participant_id][doc.document_type] = doc.document_url;
       }
-    }
+    });
+
+    // Request-scoped cache for signed storage URLs
+    const signedUrlCache = new Map<string, Promise<string | null>>();
+    const resolveCachedUrl = (raw: string | null) => {
+      if (!raw || typeof raw !== "string") return Promise.resolve(null);
+      const key = raw.trim();
+      if (!key) return Promise.resolve(null);
+      let cached = signedUrlCache.get(key);
+      if (!cached) {
+        cached = resolveStorageSignedUrl(supabase, key);
+        signedUrlCache.set(key, cached);
+      }
+      return cached;
+    };
 
     // 7. Build Registration-based participant items (1 entry per event registration)
     const registrationItems = await Promise.all(
@@ -221,7 +229,6 @@ export async function GET(request: Request) {
           null;
 
         const rawVideoRef = p.video_path || p.video_url || docVideo || null;
-        const signedVideoUrl = await resolveStorageSignedUrl(supabase, rawVideoRef);
 
         const rawIdProofRef =
           (reg as any).id_proof_url ||
@@ -248,7 +255,10 @@ export async function GET(request: Request) {
           parsedNotes.aadhaar_card ||
           null;
 
-        const signedIdProofUrl = await resolveStorageSignedUrl(supabase, rawIdProofRef);
+        const [signedVideoUrl, signedIdProofUrl] = await Promise.all([
+          resolveCachedUrl(rawVideoRef),
+          resolveCachedUrl(rawIdProofRef),
+        ]);
         const finalIdProofUrl = signedIdProofUrl || rawIdProofRef;
 
         if (finalIdProofUrl) {

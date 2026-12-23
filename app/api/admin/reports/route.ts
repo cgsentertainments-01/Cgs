@@ -61,21 +61,7 @@ export async function GET(request: Request) {
     }
 
     // -------------------------------------------------------------------------
-    // 1. Query Event Categories (for category mapping & filter options)
-    // -------------------------------------------------------------------------
-    const { data: categoriesData } = await supabase
-      .from("event_categories")
-      .select("id, name, slug, description")
-      .order("name", { ascending: true });
-
-    const categories = categoriesData || [];
-    const categoryMap = new Map<string, { name: string; slug: string }>();
-    categories.forEach((cat) => {
-      categoryMap.set(cat.id, { name: cat.name, slug: cat.slug });
-    });
-
-    // -------------------------------------------------------------------------
-    // 2. Query Events
+    // 1-4. Query Categories, Events, Registrations, and Certificates in Parallel
     // -------------------------------------------------------------------------
     let eventsQuery = supabase
       .from("events")
@@ -88,10 +74,55 @@ export async function GET(request: Request) {
       eventsQuery = eventsQuery.eq("id", eventIdFilter);
     }
 
-    const { data: eventsData, error: eventsErr } = await eventsQuery.order("created_at", { ascending: false });
+    let regQuery = supabase
+      .from("registrations")
+      .select("id, registration_number, event_id, participant_id, category_id, registration_status, payment_status, amount, registration_date, created_at");
+
+    if (eventIdFilter !== "all") {
+      regQuery = regQuery.eq("event_id", eventIdFilter);
+    }
+    if (categoryIdFilter !== "all") {
+      regQuery = regQuery.eq("category_id", categoryIdFilter);
+    }
+
+    let certQuery = supabase
+      .from("certificates")
+      .select("id, certificate_number, registration_id, participant_id, event_id, certificate_type, status, issued_at, created_at");
+
+    if (eventIdFilter !== "all") {
+      certQuery = certQuery.eq("event_id", eventIdFilter);
+    }
+
+    const [
+      { data: categoriesData },
+      { data: eventsData, error: eventsErr },
+      { data: regData, error: regErr },
+      { data: certData, error: certErr },
+    ] = await Promise.all([
+      supabase
+        .from("event_categories")
+        .select("id, name, slug, description")
+        .order("name", { ascending: true }),
+      eventsQuery.order("created_at", { ascending: false }),
+      regQuery.order("created_at", { ascending: false }),
+      certQuery.order("created_at", { ascending: false }),
+    ]);
+
     if (eventsErr) {
       console.warn("GET /api/admin/reports events query warning:", eventsErr.message);
     }
+    if (regErr) {
+      console.warn("GET /api/admin/reports registrations query warning:", regErr.message);
+    }
+    if (certErr) {
+      console.warn("GET /api/admin/reports certificates query warning:", certErr.message);
+    }
+
+    const categories = categoriesData || [];
+    const categoryMap = new Map<string, { name: string; slug: string }>();
+    categories.forEach((cat) => {
+      categoryMap.set(cat.id, { name: cat.name, slug: cat.slug });
+    });
 
     const allEvents = eventsData || [];
     const eventMap = new Map<string, any>();
@@ -108,25 +139,6 @@ export async function GET(request: Request) {
       return true;
     });
 
-    // -------------------------------------------------------------------------
-    // 3. Query Registrations
-    // -------------------------------------------------------------------------
-    let regQuery = supabase
-      .from("registrations")
-      .select("id, registration_number, event_id, participant_id, category_id, registration_status, payment_status, amount, registration_date, created_at");
-
-    if (eventIdFilter !== "all") {
-      regQuery = regQuery.eq("event_id", eventIdFilter);
-    }
-    if (categoryIdFilter !== "all") {
-      regQuery = regQuery.eq("category_id", categoryIdFilter);
-    }
-
-    const { data: regData, error: regErr } = await regQuery.order("created_at", { ascending: false });
-    if (regErr) {
-      console.warn("GET /api/admin/reports registrations query warning:", regErr.message);
-    }
-
     const allRegistrations = regData || [];
 
     // Apply date range filter to registrations
@@ -137,22 +149,6 @@ export async function GET(request: Request) {
       if (endDate && regDate > endDate) return false;
       return true;
     });
-
-    // -------------------------------------------------------------------------
-    // 4. Query Certificates
-    // -------------------------------------------------------------------------
-    let certQuery = supabase
-      .from("certificates")
-      .select("id, certificate_number, registration_id, participant_id, event_id, certificate_type, status, issued_at, created_at");
-
-    if (eventIdFilter !== "all") {
-      certQuery = certQuery.eq("event_id", eventIdFilter);
-    }
-
-    const { data: certData, error: certErr } = await certQuery.order("created_at", { ascending: false });
-    if (certErr) {
-      console.warn("GET /api/admin/reports certificates query warning:", certErr.message);
-    }
 
     const allCertificates = certData || [];
     const filteredCertificates = allCertificates.filter((cert) => {

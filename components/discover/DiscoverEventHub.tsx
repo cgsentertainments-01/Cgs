@@ -25,23 +25,32 @@ export type EventHubItem = {
   id: string;
   title: string;
   slug: string;
-  badge: string;
+  badge?: string;
   badgeBg?: string;
-  date: string;
+  date?: string;
   rawDate?: string;
-  location: string;
+  location?: string;
   venue?: string;
   city?: string;
-  img: string;
+  img?: string;
   short_description?: string;
   description?: string;
   registrationFee?: number;
   is_featured?: boolean;
 };
 
-export function DiscoverEventHub() {
-  const [events, setEvents] = useState<EventHubItem[]>([]);
-  const [loading, setLoading] = useState(true);
+export function DiscoverEventHub({
+  initialEvents,
+  initialCategories,
+}: {
+  initialEvents?: EventHubItem[];
+  initialCategories?: any[];
+} = {}) {
+  const hasInitialEvents = Array.isArray(initialEvents);
+  const hasInitialCategories = Array.isArray(initialCategories) && initialCategories.length > 0;
+
+  const [events, setEvents] = useState<EventHubItem[]>(hasInitialEvents ? initialEvents : []);
+  const [loading, setLoading] = useState(!hasInitialEvents);
   const [featuredImgError, setFeaturedImgError] = useState(false);
 
   // Filter & Search states
@@ -55,11 +64,20 @@ export function DiscoverEventHub() {
   const [filterModalOpen, setFilterModalOpen] = useState(false);
 
   // Dynamic Categories state
-  const [dbCategories, setDbCategories] = useState<{ id: string; label: string; badge: string }[]>([
-    { id: "all", label: "All", badge: "ALL" },
-  ]);
+  const [dbCategories, setDbCategories] = useState<{ id: string; label: string; badge: string }[]>(() => {
+    if (hasInitialCategories) {
+      const mapped = initialCategories.map((c: any) => ({
+        id: c.slug || c.id,
+        label: c.name,
+        badge: (c.slug || c.name).toUpperCase(),
+      }));
+      return [{ id: "all", label: "All", badge: "ALL" }, ...mapped];
+    }
+    return [{ id: "all", label: "All", badge: "ALL" }];
+  });
 
   useEffect(() => {
+    if (hasInitialCategories) return;
     let isMounted = true;
     async function fetchChips() {
       try {
@@ -80,7 +98,7 @@ export function DiscoverEventHub() {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [hasInitialCategories]);
 
   const categoryChips = dbCategories;
 
@@ -100,8 +118,9 @@ export function DiscoverEventHub() {
     setWishlist(toggleWishlistItem(id));
   };
 
-  // Fetch published and upcoming events from API with shared cache
+  // Fetch published and upcoming events from API with shared cache when not provided by SSR
   useEffect(() => {
+    if (hasInitialEvents) return;
     let isMounted = true;
     async function loadEvents() {
       try {
