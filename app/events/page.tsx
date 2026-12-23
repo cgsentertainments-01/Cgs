@@ -27,6 +27,7 @@ function EventsPageContent() {
 
   // Data states
   const [events, setEvents] = useState<any[]>([]);
+  const [upcomingEvents, setUpcomingEvents] = useState<any[]>([]);
   const [categories, setCategories] = useState<any[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState(false);
@@ -86,8 +87,9 @@ function EventsPageContent() {
       setLoading(true);
       setError(false);
 
-      const [evtRes, catRes] = await Promise.allSettled([
+      const [evtRes, upcomingRes, catRes] = await Promise.allSettled([
         fetchJsonCached<{ events?: any[] }>("/api/events?type=published"),
+        fetchJsonCached<{ events?: any[] }>("/api/events?upcoming=true"),
         fetchJsonCached<{ categories?: any[] }>("/api/categories"),
       ]);
 
@@ -95,6 +97,10 @@ function EventsPageContent() {
         setEvents(evtRes.value.events || []);
       } else {
         setError(true);
+      }
+
+      if (upcomingRes.status === "fulfilled") {
+        setUpcomingEvents(upcomingRes.value.events || []);
       }
 
       if (catRes.status === "fulfilled") {
@@ -862,9 +868,36 @@ function EventsPageContent() {
             )}
           </>
         )}
+        {/* ── 5. UPCOMING EVENTS SECTION ── */}
+        {!loading && !error && upcomingEvents.length > 0 && (
+          <section style={{ marginTop: 56 }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 20 }}>
+              <div>
+                <h2 style={{ fontSize: 22, fontWeight: 900, color: "#111827", margin: 0, letterSpacing: "-0.3px" }}>
+                  Upcoming Events
+                </h2>
+                <p style={{ fontSize: 13.5, color: "#6B7280", margin: "4px 0 0" }}>
+                  Coming soon — registrations opening shortly
+                </p>
+              </div>
+            </div>
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(4, 1fr)",
+                gap: 22,
+              }}
+              className="events-page-grid"
+            >
+              {upcomingEvents.map((evt) => (
+                <EventCard key={evt.id} evt={evt} />
+              ))}
+            </div>
+          </section>
+        )}
       </main>
 
-      {/* ── 5. MOBILE BOTTOM SHEET FILTER MODAL ── */}
+      {/* ── 6. MOBILE BOTTOM SHEET FILTER MODAL ── */}
       {mobileFilterOpen && (
         <div
           style={{

@@ -16,7 +16,7 @@ import {
   isValidUUID,
 } from "@/services/event.service";
 import { isUpcomingEvent, isPublishedEvent, isCompletedEvent } from "@/lib/event-lifecycle";
-import { verifyAdminApi } from "@/lib/supabase/server";
+import { verifyAdminApi, getAdminDbClient } from "@/lib/supabase/server";
 import { isSupabaseServerConfigured } from "@/lib/supabase/api-helpers";
 import { DEFAULT_FALLBACK_EVENTS } from "@/lib/default-data";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
@@ -27,8 +27,8 @@ export const dynamic = "force-dynamic";
 const supabase = clientSupabase;
 
 // Helper to find or create category ID in event_categories table
-async function getOrCreateCategoryId(categoryName: string): Promise<string | null> {
-  const dbClient = getSupabaseAdmin() || clientSupabase;
+async function getOrCreateCategoryId(categoryName: string, preferredClient?: any): Promise<string | null> {
+  const dbClient = preferredClient || (await getAdminDbClient("event_categories")) || clientSupabase;
   if (!dbClient) return null;
   const name = categoryName || "Dance";
   const catSlug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "") || "dance";
@@ -89,8 +89,12 @@ export async function GET(request: Request) {
     if (cached && Date.now() > 0 && cached.length > 0) {
       supabaseEvents = cached;
     } else if (isSupabaseServerConfigured()) {
-      const dbClient = getSupabaseAdmin() || clientSupabase;
-      if (dbClient) {
+      const adminClient = getSupabaseAdmin();
+      const clientsToTry = [adminClient, clientSupabase].filter(Boolean);
+      let loaded = false;
+
+      for (const dbClient of clientsToTry) {
+        if (!dbClient || loaded) break;
         const { data, error } = await dbClient
           .from("events")
           .select("*, event_categories(name)")
@@ -99,16 +103,22 @@ export async function GET(request: Request) {
         if (!error && data) {
           supabaseEvents = data;
           setCachedEvents(data);
+          loaded = true;
         } else {
-          const { data: fallbackData } = await dbClient
+          const { data: fallbackData, error: fallbackError } = await dbClient
             .from("events")
             .select("*")
             .order("created_at", { ascending: false });
-          if (fallbackData) {
+          if (!fallbackError && fallbackData) {
             supabaseEvents = fallbackData;
             setCachedEvents(fallbackData);
+            loaded = true;
           }
         }
+      }
+
+      if (!loaded) {
+        supabaseEvents = DEFAULT_FALLBACK_EVENTS;
       }
     } else {
       supabaseEvents = DEFAULT_FALLBACK_EVENTS;
@@ -358,9 +368,11 @@ export async function POST(request: Request) {
     const baseSlug = (slug || title).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
     let generatedSlug = baseSlug;
 
+    const writeClient = await getAdminDbClient("events");
+
     // Check slug uniqueness in Supabase & memory store
-    if (supabase) {
-      const { data: existingSlug } = await supabase
+    if (writeClient) {
+      const { data: existingSlug } = await writeClient
         .from("events")
         .select("id")
         .eq("slug", generatedSlug)
@@ -381,7 +393,7 @@ export async function POST(request: Request) {
     const normRegDeadline = normalizeTimestamp(registration_deadline);
     const normStatus = normalizeStatus(status);
 
-    const resolvedCategoryId = category_id || (await getOrCreateCategoryId(category || "Dance"));
+    const resolvedCategoryId = category_id || (await getOrCreateCategoryId(category || "Dance", writeClient));
     const bannerImg = banner_image || img || "https://images.unsplash.com/photo-1547153760-18fc86324498?auto=format&fit=crop&w=800&q=85";
 
     const newEvent: DBEvent = {
@@ -504,7 +516,7 @@ export async function POST(request: Request) {
     if (resolvedCategoryId) payloadToInsert.category_id = resolvedCategoryId;
 
     // CRITICAL: Always perform INSERT in Supabase and fail loudly if DB error occurs!
-    const dbClient = getSupabaseAdmin() || supabase;
+    const dbClient = writeClient || supabase;
     if (dbClient) {
       let { error: sbErr } = await dbClient
         .from("events")
@@ -582,7 +594,7 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ error: "Missing event ID" }, { status: 400 });
     }
 
-    const supabase = getSupabaseAdmin();
+    const supabase = await getAdminDbClient("events");
     if (!supabase) {
       return NextResponse.json({ error: "Supabase admin client unavailable" }, { status: 500 });
     }

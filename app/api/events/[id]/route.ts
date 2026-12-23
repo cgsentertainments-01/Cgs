@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
-import { verifyAdminApi } from "@/lib/supabase/server";
+import { verifyAdminApi, getAdminDbClient } from "@/lib/supabase/server";
 import { upsertInStore, deleteFromStore, revalidateEventCaches, DBEvent } from "@/lib/events-store";
 import { transformDbEvent } from "@/services/event.service";
 import { createAdminNotification } from "@/lib/notifications";
@@ -19,7 +19,7 @@ function isValidUUID(uuid: string) {
  * Always returns the UUID primary key so the update targets exactly one row.
  */
 async function resolveEventId(
-  supabase: ReturnType<typeof getSupabaseAdmin>,
+  supabase: any,
   identifier: string
 ): Promise<{ uuid: string; slugFromDb: string } | null> {
   if (!supabase) return null;
@@ -47,7 +47,7 @@ async function resolveEventId(
 }
 
 async function getOrCreateCategoryId(
-  supabase: ReturnType<typeof getSupabaseAdmin>,
+  supabase: any,
   categoryName: string
 ): Promise<string | null> {
   if (!supabase) return null;
@@ -103,7 +103,7 @@ export async function GET(
       return NextResponse.json({ error: "Missing event ID" }, { status: 400 });
     }
 
-    const supabase = getSupabaseAdmin();
+    const supabase = await getAdminDbClient("events");
     if (supabase) {
       const resolved = await resolveEventId(supabase, id);
       if (resolved) {
@@ -156,8 +156,8 @@ export async function PUT(
       return NextResponse.json({ error: "Missing event ID" }, { status: 400 });
     }
 
-    // 2. Use service-role client so RLS does not block admin writes
-    const supabase = getSupabaseAdmin();
+    // 2. Use admin/authenticated client so RLS permits admin writes
+    const supabase = await getAdminDbClient("events");
     if (!supabase) {
       return NextResponse.json(
         { error: "Supabase admin client unavailable. Check SUPABASE_SERVICE_ROLE_KEY." },
@@ -502,8 +502,8 @@ export async function DELETE(
       return NextResponse.json({ error: "Missing event ID" }, { status: 400 });
     }
 
-    // Use service-role client for admin write operations
-    const supabase = getSupabaseAdmin();
+    // Use admin/authenticated client for admin write operations
+    const supabase = await getAdminDbClient("events");
 
     if (supabase) {
       // Resolve to UUID first so we never accidentally delete by slug collision

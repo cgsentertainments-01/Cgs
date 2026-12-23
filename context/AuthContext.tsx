@@ -19,6 +19,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
 
   const fetchedUserRef = React.useRef<string | null>(null);
+  const inFlightFetchRef = React.useRef<{ userId: string; promise: Promise<AdminProfile | null> } | null>(null);
   // Mirror of adminProfile so fetchAdminProfile can stay referentially stable.
   // (Depending on adminProfile directly re-created the callback on every profile change,
   // which tore down and re-subscribed the auth listener and re-fired INITIAL_SESSION.)
@@ -30,49 +31,68 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     async (authUser: User | null, force = false): Promise<AdminProfile | null> => {
       if (!authUser) {
         fetchedUserRef.current = null;
+        inFlightFetchRef.current = null;
         setAdminProfile(null);
         return null;
       }
 
-      if (!force && fetchedUserRef.current === authUser.id) {
+      if (!force && fetchedUserRef.current === authUser.id && adminProfileRef.current) {
         return adminProfileRef.current;
       }
 
-      try {
-        fetchedUserRef.current = authUser.id;
-        const { data, error } = await supabase
-          .from("admins")
-          .select("id, auth_user_id, name, email, phone, role, avatar, is_active, last_login")
-          .or(`auth_user_id.eq.${authUser.id},id.eq.${authUser.id},email.eq.${authUser.email}`)
-          .maybeSingle();
+      // Deduplicate concurrent fetches for the same user so signInWithEmail and
+      // onAuthStateChange wait on the same query instead of returning a stale null.
+      if (!force && inFlightFetchRef.current?.userId === authUser.id) {
+        return inFlightFetchRef.current.promise;
+      }
 
-        if (error) {
-          console.warn("Notice: Querying public.admins profile:", error.message);
-        }
+      const promise = (async (): Promise<AdminProfile | null> => {
+        try {
+          const emailFilter = authUser.email ? `,email.ilike.${authUser.email}` : "";
+          const { data, error } = await supabase
+            .from("admins")
+            .select("id, auth_user_id, name, email, phone, role, avatar, is_active, last_login")
+            .or(`auth_user_id.eq.${authUser.id},id.eq.${authUser.id}${emailFilter}`)
+            .maybeSingle();
 
-        if (data) {
-          const profile: AdminProfile = {
-            id: data.id,
-            auth_user_id: data.auth_user_id,
-            name: data.name || authUser.user_metadata?.full_name || authUser.email || "Admin",
-            email: data.email || authUser.email || "",
-            phone: data.phone,
-            role: data.role || "admin",
-            avatar: data.avatar || authUser.user_metadata?.avatar_url,
-            is_active: Boolean(data.is_active),
-            last_login: data.last_login,
-          };
-          setAdminProfile(profile);
-          return profile;
-        } else {
+          if (error) {
+            console.warn("Notice: Querying public.admins profile:", error.message);
+          }
+
+          if (data) {
+            fetchedUserRef.current = authUser.id;
+            const profile: AdminProfile = {
+              id: data.id,
+              auth_user_id: data.auth_user_id,
+              name: data.name || authUser.user_metadata?.full_name || authUser.email || "Admin",
+              email: data.email || authUser.email || "",
+              phone: data.phone,
+              role: data.role || "admin",
+              avatar: data.avatar || authUser.user_metadata?.avatar_url,
+              is_active: Boolean(data.is_active),
+              last_login: data.last_login,
+            };
+            setAdminProfile(profile);
+            return profile;
+          } else {
+            fetchedUserRef.current = null;
+            setAdminProfile(null);
+            return null;
+          }
+        } catch (err) {
+          console.error("Failed to fetch admin profile:", err);
+          fetchedUserRef.current = null;
           setAdminProfile(null);
           return null;
+        } finally {
+          if (inFlightFetchRef.current?.userId === authUser.id) {
+            inFlightFetchRef.current = null;
+          }
         }
-      } catch (err) {
-        console.error("Failed to fetch admin profile:", err);
-        setAdminProfile(null);
-        return null;
-      }
+      })();
+
+      inFlightFetchRef.current = { userId: authUser.id, promise };
+      return promise;
     },
     [supabase]
   );
@@ -151,8 +171,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return { error: authError || new Error("Authentication failed."), adminCode: undefined };
     }
 
-    // 2. Query public.admins profile
-    const profile = await fetchAdminProfile(authData.user);
+    // 2. Query public.admins profile (force fresh check on login)
+    const profile = await fetchAdminProfile(authData.user, true);
 
     if (!profile) {
       return {

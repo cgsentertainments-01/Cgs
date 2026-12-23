@@ -29,6 +29,24 @@ export async function createClient() {
   });
 }
 
+/**
+ * Returns a Supabase client suitable for admin operations on public tables.
+ * Prefers the service-role client when it has table privileges; if service_role
+ * receives 42501 (permission denied) or is unavailable, falls back to the
+ * cookie-authenticated SSR client so operations run under the logged-in admin's
+ * RLS session.
+ */
+export async function getAdminDbClient(probeTable = "events") {
+  const adminClient = getSupabaseAdmin();
+  if (adminClient) {
+    const { error } = await adminClient.from(probeTable).select("id").limit(1);
+    if (!error || error.code !== "42501") {
+      return adminClient;
+    }
+  }
+  return await createClient();
+}
+
 export async function verifyAdminApi() {
   try {
     const reqHeaders = await headers();

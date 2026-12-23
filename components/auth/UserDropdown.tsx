@@ -6,7 +6,7 @@ import { useAuth } from "@/context/AuthContext";
 import { User, LogOut, Ticket, Award, ChevronDown, ShieldCheck, Bell, Trophy } from "lucide-react";
 
 export function UserDropdown() {
-  const { user, signOut } = useAuth();
+  const { user, isAdmin, signOut } = useAuth();
   const [open, setOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
@@ -120,9 +120,9 @@ export function UserDropdown() {
             <div style={{ fontSize: 12, color: "#6B7280", marginTop: 2, overflow: "hidden", textOverflow: "ellipsis" }}>
               {user.email}
             </div>
-            {user.email?.toLowerCase() === "cgsentertainments01@gmail.com" ? (
+            {isAdmin ? (
               <div style={{ display: "inline-flex", alignItems: "center", gap: 5, marginTop: 8, padding: "3px 8px", background: "#F3E8FF", borderRadius: 8, fontSize: 11, fontWeight: 800, color: "#6D28D9" }}>
-                <ShieldCheck size={13} /> Official Super Admin
+                <ShieldCheck size={13} /> Official Admin
               </div>
             ) : (
               <div style={{ display: "inline-flex", alignItems: "center", gap: 5, marginTop: 8, padding: "3px 8px", background: "#DCFCE7", borderRadius: 8, fontSize: 11, fontWeight: 800, color: "#15803D" }}>
@@ -133,7 +133,7 @@ export function UserDropdown() {
 
           {/* Menu Items */}
           <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-            {user.email?.toLowerCase() === "cgsentertainments01@gmail.com" && (
+            {isAdmin && (
               <Link
                 href="/admin/dashboard"
                 onClick={() => setOpen(false)}

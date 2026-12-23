@@ -1,7 +1,7 @@
 "use client";
 import { safeInternalPath } from "@/lib/safe-redirect";
 
-import React, { useState, Suspense } from "react";
+import React, { useState, useEffect, Suspense } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
@@ -25,7 +25,13 @@ function LoginContent() {
   const redirectTo = safeInternalPath(searchParams?.get("redirectTo"));
   const prefillEmail = searchParams?.get("email") || "";
 
-  const { signInWithEmail, signUpWithEmail, signInWithGoogle, resendConfirmationEmail } = useAuth();
+  const { user, isAdmin, loading: authLoading, signInWithEmail, signUpWithEmail, signInWithGoogle, resendConfirmationEmail } = useAuth();
+
+  useEffect(() => {
+    if (!authLoading && user && isAdmin) {
+      router.replace("/admin/dashboard");
+    }
+  }, [authLoading, user, isAdmin, router]);
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -63,7 +69,9 @@ function LoginContent() {
       if (error) {
         const msg = error.message?.toLowerCase() || "";
         if (adminCode === "not_found") {
-          setErrorMsg("Your account is authenticated but is not authorized as an administrator.");
+          // Authenticated normal user (not an admin): proceed to user destination
+          router.push(redirectTo);
+          return;
         } else if (adminCode === "inactive") {
           setErrorMsg("Your admin account is inactive. Please contact the system administrator.");
         } else if (msg.includes("invalid login credentials") || msg.includes("invalid credentials")) {

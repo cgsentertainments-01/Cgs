@@ -100,15 +100,27 @@ export function DiscoverEventHub() {
     setWishlist(toggleWishlistItem(id));
   };
 
-  // Fetch events immediately from API with shared cache
+  // Fetch published and upcoming events from API with shared cache
   useEffect(() => {
     let isMounted = true;
     async function loadEvents() {
       try {
         setLoading(true);
-        const data = await fetchJsonCached<{ events?: EventHubItem[] }>("/api/events?type=published");
-        if (isMounted && Array.isArray(data.events)) {
-          setEvents(data.events);
+        const [publishedRes, upcomingRes] = await Promise.allSettled([
+          fetchJsonCached<{ events?: EventHubItem[] }>("/api/events?type=published"),
+          fetchJsonCached<{ events?: EventHubItem[] }>("/api/events?upcoming=true"),
+        ]);
+
+        const mergedMap = new Map<string, EventHubItem>();
+        if (publishedRes.status === "fulfilled" && Array.isArray(publishedRes.value.events)) {
+          publishedRes.value.events.forEach((evt) => mergedMap.set(evt.id, evt));
+        }
+        if (upcomingRes.status === "fulfilled" && Array.isArray(upcomingRes.value.events)) {
+          upcomingRes.value.events.forEach((evt) => mergedMap.set(evt.id, evt));
+        }
+
+        if (isMounted) {
+          setEvents(Array.from(mergedMap.values()));
         }
       } catch (err) {
         console.error("Error fetching events for Discover Hub:", err);
